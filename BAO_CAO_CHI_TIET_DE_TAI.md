@@ -96,15 +96,16 @@ Detect_plan/
    python scripts/prepare_datasets.py --seed 42
    python scripts/prepare_detection_dataset.py --seed 42
    ```
-2. **Chiều xuôi `Lab -> Field` (20 Epochs, tắt Early Stopping `--patience 0`)**:
+2. **Chiều xuôi `Lab -> Field` (Đồng nhất 20 Epochs & `--strong_aug`, tắt Early Stopping `--patience 0`)**:
    ```bash
-   python src/train.py --model mobilenet_v2 --experiment_mode lab_to_field --epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42 --gpu_id 0
-   python src/train.py --model resnet50 --experiment_mode lab_to_field --epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42 --gpu_id 0
+   python src/train.py --model mobilenet_v2 --experiment_mode lab_to_field --epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42 --strong_aug --gpu_id 0
+   python src/train.py --model resnet50 --experiment_mode lab_to_field --epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42 --strong_aug --gpu_id 0
    python src/train.py --model convnext_tiny --experiment_mode lab_to_field --epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42 --strong_aug --gpu_id 0
    ```
-3. **Chiều ngược `Field -> Lab` (20 Epochs)**:
+3. **Chiều ngược `Field -> Lab` (Đồng nhất 20 Epochs & `--strong_aug`)**:
    ```bash
-   python src/train.py --model resnet50 --experiment_mode field_to_lab --epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42 --gpu_id 0
+   python src/train.py --model mobilenet_v2 --experiment_mode field_to_lab --epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42 --strong_aug --gpu_id 0
+   python src/train.py --model resnet50 --experiment_mode field_to_lab --epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42 --strong_aug --gpu_id 0
    python src/train.py --model convnext_tiny --experiment_mode field_to_lab --epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42 --strong_aug --gpu_id 0
    ```
 4. **Thích ứng miền & Nghiên cứu Trộn dữ liệu (`Mixed Naive` vs `Mixed Balanced`, 20 Epochs)**:

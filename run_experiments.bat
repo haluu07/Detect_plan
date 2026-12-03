@@ -25,13 +25,14 @@ python scripts/prepare_detection_dataset.py --seed %SEED%
 echo [Buoc 3] Chay Baseline 1: HOG + SVM...
 python src/baseline_hog_svm.py --max_train_samples 15000
 
-echo [Exp 1] Lab -^> Field (20 Epochs dong nhat)...
-python src/train.py --model mobilenet_v2 --experiment_mode lab_to_field --epochs %EPOCHS% --patience %PATIENCE% --batch_size %BATCH_SIZE% --lr %LR% --seed %SEED% --gpu_id %GPU_ID%
-python src/train.py --model resnet50 --experiment_mode lab_to_field --epochs %EPOCHS% --patience %PATIENCE% --batch_size %BATCH_SIZE% --lr %LR% --seed %SEED% --gpu_id %GPU_ID%
+echo [Exp 1] Lab -^> Field (20 Epochs ^& StrongAug dong nhat)...
+python src/train.py --model mobilenet_v2 --experiment_mode lab_to_field --epochs %EPOCHS% --patience %PATIENCE% --batch_size %BATCH_SIZE% --lr %LR% --seed %SEED% --strong_aug --gpu_id %GPU_ID%
+python src/train.py --model resnet50 --experiment_mode lab_to_field --epochs %EPOCHS% --patience %PATIENCE% --batch_size %BATCH_SIZE% --lr %LR% --seed %SEED% --strong_aug --gpu_id %GPU_ID%
 python src/train.py --model convnext_tiny --experiment_mode lab_to_field --epochs %EPOCHS% --patience %PATIENCE% --batch_size %BATCH_SIZE% --lr %LR% --seed %SEED% --strong_aug --gpu_id %GPU_ID%
 
-echo [Exp 2] Chieu nguoc Field -^> Lab (20 Epochs dong nhat)...
-python src/train.py --model resnet50 --experiment_mode field_to_lab --epochs %EPOCHS% --patience %PATIENCE% --batch_size %BATCH_SIZE% --lr %LR% --seed %SEED% --gpu_id %GPU_ID%
+echo [Exp 2] Chieu nguoc Field -^> Lab (20 Epochs ^& StrongAug dong nhat)...
+python src/train.py --model mobilenet_v2 --experiment_mode field_to_lab --epochs %EPOCHS% --patience %PATIENCE% --batch_size %BATCH_SIZE% --lr %LR% --seed %SEED% --strong_aug --gpu_id %GPU_ID%
+python src/train.py --model resnet50 --experiment_mode field_to_lab --epochs %EPOCHS% --patience %PATIENCE% --batch_size %BATCH_SIZE% --lr %LR% --seed %SEED% --strong_aug --gpu_id %GPU_ID%
 python src/train.py --model convnext_tiny --experiment_mode field_to_lab --epochs %EPOCHS% --patience %PATIENCE% --batch_size %BATCH_SIZE% --lr %LR% --seed %SEED% --strong_aug --gpu_id %GPU_ID%
 
 echo [Exp 3] Domain Adaptation (20 Epochs dong nhat)...
@@ -46,7 +47,8 @@ python src/train_leaf_detector.py --epochs 30 --patience 0 --batch 16 --seed %SE
 python src/detect_and_classify.py --evaluate --demo_grid --num_images 6 --gpu_id %GPU_ID%
 
 echo [Buoc Cuoi] Danh gia Cross-Domain va xuat bieu do tong hop...
-python src/evaluate_cross_domain.py --checkpoint checkpoints\resnet50_standard\best_indomain_model.pth --gpu_id %GPU_ID%
+python src/evaluate_cross_domain.py --checkpoint checkpoints\mobilenet_v2_strongaug\best_indomain_model.pth --gpu_id %GPU_ID%
+python src/evaluate_cross_domain.py --checkpoint checkpoints\resnet50_strongaug\best_indomain_model.pth --gpu_id %GPU_ID%
 python src/evaluate_cross_domain.py --checkpoint checkpoints\convnext_tiny_strongaug\best_indomain_model.pth --gpu_id %GPU_ID%
 python src/evaluate_cross_domain.py --checkpoint checkpoints\field_to_lab_convnext_tiny_strongaug\best_indomain_model.pth --gpu_id %GPU_ID%
 python src/evaluate_cross_domain.py --checkpoint checkpoints\mixed_naive_convnext_tiny_strongaug\best_crossdomain_model.pth --gpu_id %GPU_ID%

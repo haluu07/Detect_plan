@@ -22,8 +22,8 @@
   2. **Stage 2 (`src/detect_and_classify.py`)**: Cắt từng vùng lá đã phát hiện đưa qua **ConvNeXt-Tiny** kết hợp **Binary Disease Aggregation** (`disease_prob_total >= 0.35`) để gắn nhãn từng vùng thành **BỆNH (khung đỏ)** hoặc **KHỎE MẠNH (khung xanh)** ngay trong cùng một bức ảnh.
 * Tích hợp sẵn vào giao diện Web & API (`POST /predict_multi` trong `deploy/app_api.py`).
 
-### 1.4. Quy chuẩn đồng nhất 20 Epochs
-* Tất cả các thực nghiệm phân loại (`MobileNetV2`, `ResNet-50`, `ConvNeXt-Tiny`, `Field→Lab`, `Domain Adaptation`, `Mixed Naive`, `Mixed Balanced`) đều được chuẩn hóa chạy **đồng nhất 20 epochs** (`--epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42`).
+### 1.4. Quy chuẩn đồng nhất 20 Epochs & Data Augmentation (`--strong_aug`)
+* Tất cả các thực nghiệm phân loại (`MobileNetV2`, `ResNet-50`, `ConvNeXt-Tiny`, `Field→Lab`, `Domain Adaptation`, `Mixed Naive`, `Mixed Balanced`) đều được chuẩn hóa chạy **đồng nhất 20 epochs** và **dùng chung Strong Augmentation (`--strong_aug`)** (`--epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42`) để đảm bảo so sánh giữa các kiến trúc mô hình và chiến lược hoàn toàn công bằng.
 * Tắt Early Stopping mặc định (`--patience 0`) để trục hoành trên đồ thị Learning Curve đồng nhất 1..20, đồng thời vẫn tự động lưu checkpoint tốt nhất (`best_indomain_model.pth`, `best_crossdomain_model.pth`).
 
 ---
@@ -88,16 +88,17 @@ python scripts/prepare_detection_dataset.py --seed 42
 python src/baseline_hog_svm.py --max_train_samples 15000
 ```
 
-### Bước 4: Thực nghiệm 1 — Chiều xuôi `Lab → Field` (Đồng nhất 20 Epochs)
+### Bước 4: Thực nghiệm 1 — Chiều xuôi `Lab → Field` (Đồng nhất 20 Epochs & StrongAug)
 ```bash
-python src/train.py --model mobilenet_v2 --experiment_mode lab_to_field --epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42
-python src/train.py --model resnet50 --experiment_mode lab_to_field --epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42
+python src/train.py --model mobilenet_v2 --experiment_mode lab_to_field --epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42 --strong_aug
+python src/train.py --model resnet50 --experiment_mode lab_to_field --epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42 --strong_aug
 python src/train.py --model convnext_tiny --experiment_mode lab_to_field --epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42 --strong_aug
 ```
 
-### Bước 5: Thực nghiệm 2 — Chiều ngược `Field → Lab` (Đồng nhất 20 Epochs)
+### Bước 5: Thực nghiệm 2 — Chiều ngược `Field → Lab` (Đồng nhất 20 Epochs & StrongAug)
 ```bash
-python src/train.py --model resnet50 --experiment_mode field_to_lab --epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42
+python src/train.py --model mobilenet_v2 --experiment_mode field_to_lab --epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42 --strong_aug
+python src/train.py --model resnet50 --experiment_mode field_to_lab --epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42 --strong_aug
 python src/train.py --model convnext_tiny --experiment_mode field_to_lab --epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42 --strong_aug
 ```
 
@@ -120,6 +121,8 @@ python src/detect_and_classify.py --evaluate --demo_grid --num_images 6
 
 ### Bước 9: Đánh giá tổng hợp & Xuất biểu đồ so sánh
 ```bash
+python src/evaluate_cross_domain.py --checkpoint checkpoints/mobilenet_v2_strongaug/best_indomain_model.pth
+python src/evaluate_cross_domain.py --checkpoint checkpoints/resnet50_strongaug/best_indomain_model.pth
 python src/evaluate_cross_domain.py --checkpoint checkpoints/convnext_tiny_strongaug/best_indomain_model.pth
 python src/evaluate_cross_domain.py --checkpoint checkpoints/field_to_lab_convnext_tiny_strongaug/best_indomain_model.pth
 python src/evaluate_cross_domain.py --checkpoint checkpoints/mixed_naive_convnext_tiny_strongaug/best_crossdomain_model.pth

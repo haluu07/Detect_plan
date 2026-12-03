@@ -2,7 +2,7 @@
 Script tu dong tong hop ket qua tu tat ca cac thuc nghiem trong checkpoints/
 va xuat:
 1. Bieu do cot so sanh Lab vs Field: reports/model_comparison_barchart.png
-2. Bang so lieu CSV & Markdown (kem so Epoch de kiem chung tinh dong nhat):
+2. Bang so lieu CSV & Markdown (kem so Epoch va Augmentation de kiem chung tinh dong nhat):
    - reports/experiment_summary_table.csv
    - reports/experiment_summary_table.md
 """
@@ -17,11 +17,15 @@ import numpy as np
 
 
 KNOWN_EXPERIMENTS = [
-    ("mobilenet_v2_standard", "MobileNetV2\n(Lab→Field)"),
-    ("resnet50_standard", "ResNet-50\n(Lab→Field)"),
+    ("mobilenet_v2_strongaug", "MobileNetV2\n(Lab→Field)"),
+    ("resnet50_strongaug", "ResNet-50\n(Lab→Field)"),
     ("convnext_tiny_strongaug", "ConvNeXt\n(Lab→Field)"),
-    ("field_to_lab_resnet50_standard", "ResNet-50\n(Field→Lab)"),
+    ("mobilenet_v2_standard", "MobileNetV2\n(Lab→Field, Std)"),
+    ("resnet50_standard", "ResNet-50\n(Lab→Field, Std)"),
+    ("field_to_lab_mobilenet_v2_strongaug", "MobileNetV2\n(Field→Lab)"),
+    ("field_to_lab_resnet50_strongaug", "ResNet-50\n(Field→Lab)"),
     ("field_to_lab_convnext_tiny_strongaug", "ConvNeXt\n(Field→Lab)"),
+    ("field_to_lab_resnet50_standard", "ResNet-50\n(Field→Lab, Std)"),
     ("convnext_domain_adaptation", "ConvNeXt\n+ Adaptation"),
     ("mixed_naive_convnext_tiny_strongaug", "ConvNeXt\nMixed Naive"),
     ("mixed_balanced_convnext_tiny_strongaug", "ConvNeXt\nMixed Balanced"),
@@ -40,6 +44,7 @@ def load_experiment_record(exp_dir: Path, display_label: str):
 
     completed_epochs = h.get("completed_epochs") or len(h.get("train_loss", []))
     mode = h.get("experiment_mode", "lab_to_field")
+    aug = "StrongAug" if (h.get("strong_aug") or "strongaug" in exp_dir.name or mode == "domain_adaptation") else "Standard"
 
     if h.get("lab_acc") and any(h["lab_acc"]):
         lab_acc = max(h["lab_acc"])
@@ -65,6 +70,7 @@ def load_experiment_record(exp_dir: Path, display_label: str):
         "display_label": display_label,
         "experiment_name": display_label.replace("\n", " "),
         "mode": mode,
+        "aug": aug,
         "epochs": int(completed_epochs),
         "lab_acc": round(float(lab_acc), 2),
         "field_acc": round(float(field_acc), 2),
@@ -93,7 +99,6 @@ def main():
                 records.append(rec)
                 seen_dirs.add(folder_name)
 
-    # Tu dong quet them bat ky folder thuc nghiem nao khac
     if ckpt_root.exists():
         for exp_dir in sorted(ckpt_root.iterdir()):
             if exp_dir.is_dir() and exp_dir.name not in seen_dirs:
@@ -105,30 +110,38 @@ def main():
         print(f"[-] Khong tim thay lich su huan luyen nao trong {ckpt_root}. Hay chay train truoc!")
         return
 
-    print("\n" + "=" * 75)
-    print(" KIỂM TRA TÍNH ĐỒNG NHẤT EPOCH & TỔNG HỢP KẾT QUẢ THỰC NGHIỆM")
-    print("=" * 75)
+    print("\n" + "=" * 85)
+    print(" KIỂM TRA TÍNH ĐỒNG NHẤT EPOCH & AUGMENTATION GIỮA CÁC THỰC NGHIỆM")
+    print("=" * 85)
     for r in records:
-        print(f" - {r['experiment_name']:<34} | Mode: {r['mode']:<18} | Epochs: {r['epochs']:02d} | Lab: {r['lab_acc']:6.2f}% | Field: {r['field_acc']:6.2f}%")
+        print(
+            f" - {r['experiment_name']:<32} | Mode: {r['mode']:<17} | Aug: {r['aug']:<9} | "
+            f"Epochs: {r['epochs']:02d} | Lab: {r['lab_acc']:6.2f}% | Field: {r['field_acc']:6.2f}%"
+        )
     epoch_set = set(r["epochs"] for r in records)
+    aug_set = set(r["aug"] for r in records)
     if len(epoch_set) == 1:
         print(f"[OK] Tat ca {len(records)} thuc nghiem deu dong nhat {list(epoch_set)[0]} epochs!")
     else:
         print(f"[CANH BAO] Co su khac biet so epoch giua cac thuc nghiem: {sorted(epoch_set)}")
+    if len(aug_set) == 1:
+        print(f"[OK] Tat ca {len(records)} thuc nghiem deu dung chung Augmentation: {list(aug_set)[0]}!")
+    else:
+        print(f"[INFO] Co ca cac moc Standard & StrongAug: {sorted(aug_set)}")
 
     # Xuat CSV & Markdown table
-    df = pd.DataFrame(records)[["experiment_name", "mode", "epochs", "lab_acc", "field_acc", "domain_gap"]]
-    df.columns = ["Experiment", "Mode", "Epochs", "Lab Acc (%)", "Field Acc (%)", "Domain Gap (%)"]
+    df = pd.DataFrame(records)[["experiment_name", "mode", "aug", "epochs", "lab_acc", "field_acc", "domain_gap"]]
+    df.columns = ["Experiment", "Mode", "Augmentation", "Epochs", "Lab Acc (%)", "Field Acc (%)", "Domain Gap (%)"]
     csv_path = out_dir / "experiment_summary_table.csv"
     df.to_csv(csv_path, index=False)
 
     md_lines = [
-        "| Experiment | Mode | Epochs | Lab Acc (%) | Field Acc (%) | Domain Gap (%) |",
-        "| :--- | :--- | :---: | :---: | :---: | :---: |",
+        "| Experiment | Mode | Augmentation | Epochs | Lab Acc (%) | Field Acc (%) | Domain Gap (%) |",
+        "| :--- | :--- | :---: | :---: | :---: | :---: | :---: |",
     ]
     for _, row in df.iterrows():
         md_lines.append(
-            f"| {row['Experiment']} | `{row['Mode']}` | {row['Epochs']} | "
+            f"| {row['Experiment']} | `{row['Mode']}` | {row['Augmentation']} | {row['Epochs']} | "
             f"{row['Lab Acc (%)']:.2f}% | {row['Field Acc (%)']:.2f}% | {row['Domain Gap (%)']:.2f}% |"
         )
     md_path = out_dir / "experiment_summary_table.md"
@@ -149,7 +162,7 @@ def main():
     r2 = ax.bar(x + w / 2, field_vals, w, label="Thực Địa (PlantDoc)", color="#d62728")
 
     ax.set_ylabel("Top-1 Accuracy (%)", fontsize=12, fontweight="bold")
-    ax.set_title("So Sánh Hiệu Năng Liên Miền (Lab vs Field) — Đồng Nhất 20 Epochs", fontsize=13, fontweight="bold")
+    ax.set_title("So Sánh Hiệu Năng Liên Miền (Lab vs Field) — Đồng Nhất 20 Epochs & StrongAug", fontsize=13, fontweight="bold")
     ax.set_xticks(x)
     ax.set_xticklabels(labels, fontsize=9.5, fontweight="bold")
     ax.set_ylim(0, 112)
