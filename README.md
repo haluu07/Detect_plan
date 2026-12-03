@@ -1,6 +1,8 @@
 # Plant Disease Recognition, Cross-Domain Generalization & 2-Stage Multi-Leaf Detection
 **Nhận dạng bệnh cây trồng, đánh giá tổng quát hóa hai chiều (Lab $\leftrightarrow$ Field), trộn dữ liệu cân bằng miền & phát hiện cây bệnh trong ảnh đa lá**
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/haluu07/Detect_plan/blob/main/notebooks/Colab_Train_All.ipynb)
+
 ---
 
 ## 📌 1. Tổng Quan Nghiên Cứu & 4 Hướng Mở Rộng Theo Góp Ý Chuyên Môn
