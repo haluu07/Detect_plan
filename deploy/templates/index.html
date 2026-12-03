@@ -166,6 +166,22 @@
                 <!-- Main Card -->
                 <div class="glass-panel rounded-3xl p-6 shadow-2xl relative overflow-hidden">
                     
+                    <!-- DIAGNOSIS MODE SELECTOR -->
+                    <div class="mb-4 p-2 rounded-2xl bg-slate-900/90 border border-slate-800">
+                        <div class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider px-2 pb-1.5 flex items-center justify-between">
+                            <span>Chế độ phân tích AI</span>
+                            <span id="two-stage-badge" class="text-[10px] text-emerald-400">2-Stage Ready</span>
+                        </div>
+                        <div class="grid grid-cols-2 gap-1.5">
+                            <button id="mode-single" onclick="setAnalysisMode('single')" class="py-2 px-3 rounded-xl text-xs font-semibold transition-all bg-emerald-600 text-white shadow">
+                                <i class="fa-solid fa-leaf mr-1"></i>Chế độ 1 lá
+                            </button>
+                            <button id="mode-multi" onclick="setAnalysisMode('multi')" class="py-2 px-3 rounded-xl text-xs font-semibold transition-all text-slate-300 hover:text-white bg-slate-800/60">
+                                <i class="fa-solid fa-object-group mr-1"></i>Quét nhiều lá (YOLO)
+                            </button>
+                        </div>
+                    </div>
+
                     <!-- Tabs Selection -->
                     <div class="flex p-1 bg-slate-900/80 rounded-2xl border border-slate-800 mb-6">
                         <button id="tab-upload" onclick="switchTab('upload')" class="flex-1 py-2.5 px-3 rounded-xl text-xs font-semibold transition-all duration-200 flex items-center justify-center space-x-2 bg-emerald-600 text-white shadow-lg">
@@ -408,6 +424,47 @@
 
                 </div>
 
+                <!-- State 3: Multi-Leaf 2-Stage Results Display -->
+                <div id="multi-results-container" class="hidden space-y-6">
+                    <div class="glass-panel rounded-3xl p-6 sm:p-8 border border-emerald-500/30 shadow-2xl space-y-5">
+                        <div class="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <span class="inline-flex items-center space-x-2 px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 mb-2">
+                                    <i class="fa-solid fa-crosshairs"></i>
+                                    <span>KẾT QUẢ 2-STAGE (YOLO + CONVNEXT)</span>
+                                </span>
+                                <h2 class="text-xl sm:text-2xl font-extrabold text-white">Phát Hiện Từng Lá Bệnh &amp; Khỏe Trong Ảnh</h2>
+                            </div>
+                            <div class="flex flex-wrap gap-2 text-xs font-bold">
+                                <span id="multi-total-pill" class="px-3 py-1.5 rounded-full bg-slate-800 text-slate-200 border border-slate-700">Tổng: 0 lá</span>
+                                <span id="multi-diseased-pill" class="px-3 py-1.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40">Bệnh: 0</span>
+                                <span id="multi-healthy-pill" class="px-3 py-1.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">Khỏe: 0</span>
+                            </div>
+                        </div>
+
+                        <div class="rounded-2xl overflow-hidden bg-slate-950 border border-slate-800">
+                            <img id="multi-annotated-image" src="" alt="Annotated multi-leaf detection" class="w-full max-h-[460px] object-contain mx-auto">
+                        </div>
+
+                        <div id="multi-fallback-note" class="hidden text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-xl p-3">
+                            <i class="fa-solid fa-circle-info mr-1"></i>
+                            YOLO không tách được khung lá riêng lẻ ở ảnh này — hệ thống đã tự động fallback phân tích toàn ảnh.
+                        </div>
+
+                        <div class="space-y-3">
+                            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Chi tiết từng vùng lá phát hiện</h3>
+                            <div id="multi-detections-list" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+                        </div>
+
+                        <div class="flex justify-end pt-2">
+                            <button onclick="resetImage()" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-all flex items-center space-x-2">
+                                <i class="fa-solid fa-arrows-rotate"></i>
+                                <span>Quét ảnh khác</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
             </div>
 
         </div>
@@ -426,6 +483,28 @@
     <script>
         let currentFile = null;
         let webcamStream = null;
+        let analysisMode = 'single';
+
+        fetch('/health').then(r => r.json()).then(d => {
+            const badge = document.getElementById('two-stage-badge');
+            if (badge) {
+                badge.textContent = d.two_stage_available ? '2-Stage Ready' : 'YOLO chưa train';
+                badge.className = d.two_stage_available ? 'text-[10px] text-emerald-400' : 'text-[10px] text-amber-400';
+            }
+        }).catch(() => {});
+
+        function setAnalysisMode(mode) {
+            analysisMode = mode;
+            const singleBtn = document.getElementById('mode-single');
+            const multiBtn = document.getElementById('mode-multi');
+            if (mode === 'single') {
+                singleBtn.className = 'py-2 px-3 rounded-xl text-xs font-semibold transition-all bg-emerald-600 text-white shadow';
+                multiBtn.className = 'py-2 px-3 rounded-xl text-xs font-semibold transition-all text-slate-300 hover:text-white bg-slate-800/60';
+            } else {
+                multiBtn.className = 'py-2 px-3 rounded-xl text-xs font-semibold transition-all bg-emerald-600 text-white shadow';
+                singleBtn.className = 'py-2 px-3 rounded-xl text-xs font-semibold transition-all text-slate-300 hover:text-white bg-slate-800/60';
+            }
+        }
 
         // TAB SWITCHER
         function switchTab(tab) {
@@ -634,10 +713,11 @@
             document.getElementById('preview-wrapper').classList.add('hidden');
             document.getElementById('results-placeholder').classList.remove('hidden');
             document.getElementById('results-container').classList.add('hidden');
+            document.getElementById('multi-results-container').classList.add('hidden');
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
 
-        // RUN DIAGNOSIS (CALL API /predict)
+        // RUN DIAGNOSIS (CALL API /predict OR /predict_multi)
         async function runDiagnosis() {
             if (!currentFile) {
                 alert('Vui lòng chọn hoặc chụp ảnh trước!');
@@ -655,11 +735,17 @@
             btn.disabled = true;
             btn.classList.add('opacity-50', 'cursor-not-allowed');
 
-            const steps = [
-                'Trích xuất đặc trưng ConvNeXt Stage 1-4...',
-                'Khử nhiễu nền thực địa (Domain Invariant Features)...',
-                'Phân loại Top-K Softmax Probabilities...'
-            ];
+            const steps = analysisMode === 'multi'
+                ? [
+                    'Stage 1: YOLO đang định vị từng lá trong ảnh...',
+                    'Stage 2: ConvNeXt-Tiny phân loại bệnh/khỏe từng vùng...',
+                    'Tổng hợp nhãn bệnh (Đỏ) vs khỏe mạnh (Xanh)...'
+                  ]
+                : [
+                    'Trích xuất đặc trưng ConvNeXt Stage 1-4...',
+                    'Khử nhiễu nền thực địa (Domain Invariant Features)...',
+                    'Phân loại Top-K Softmax Probabilities...'
+                  ];
             let stepIdx = 0;
             const stepInterval = setInterval(() => {
                 stepIdx = (stepIdx + 1) % steps.length;
@@ -670,8 +756,8 @@
                 const formData = new FormData();
                 formData.append('file', currentFile);
 
-                // Call relative backend endpoint
-                const response = await fetch('/predict', {
+                const endpoint = analysisMode === 'multi' ? '/predict_multi' : '/predict';
+                const response = await fetch(endpoint, {
                     method: 'POST',
                     body: formData
                 });
@@ -682,7 +768,11 @@
                 }
 
                 const result = await response.json();
-                renderResults(result);
+                if (analysisMode === 'multi') {
+                    renderMultiResults(result);
+                } else {
+                    renderResults(result);
+                }
 
             } catch (err) {
                 console.error("Diagnosis error:", err);
@@ -696,8 +786,61 @@
             }
         }
 
+        function renderMultiResults(data) {
+            const summary = data.summary || {};
+            const detections = data.detections || [];
+
+            document.getElementById('results-placeholder').classList.add('hidden');
+            document.getElementById('results-container').classList.add('hidden');
+            const multiContainer = document.getElementById('multi-results-container');
+            multiContainer.classList.remove('hidden');
+
+            document.getElementById('multi-total-pill').textContent = `Tổng: ${summary.total_leaves || 0} lá`;
+            document.getElementById('multi-diseased-pill').textContent = `Bệnh: ${summary.diseased_count || 0}`;
+            document.getElementById('multi-healthy-pill').textContent = `Khỏe: ${summary.healthy_count || 0}`;
+            document.getElementById('multi-annotated-image').src = data.annotated_image_base64 || '';
+
+            const fallbackNote = document.getElementById('multi-fallback-note');
+            if (summary.fallback_whole_image) {
+                fallbackNote.classList.remove('hidden');
+            } else {
+                fallbackNote.classList.add('hidden');
+            }
+
+            const list = document.getElementById('multi-detections-list');
+            list.innerHTML = '';
+            detections.forEach(det => {
+                const isHealthy = det.is_healthy;
+                const cardCls = isHealthy
+                    ? 'bg-emerald-950/40 border-emerald-500/40'
+                    : 'bg-rose-950/40 border-rose-500/40';
+                const badgeCls = isHealthy
+                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                    : 'bg-rose-500/20 text-rose-300 border-rose-500/40';
+                const statusLabel = isHealthy ? 'LÁ KHỎE' : 'CÂY / LÁ BỆNH';
+
+                const card = document.createElement('div');
+                card.className = `rounded-2xl p-4 border ${cardCls} space-y-2`;
+                card.innerHTML = `
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${badgeCls}">#${det.id} ${statusLabel}</span>
+                        <span class="text-xs font-mono font-bold text-slate-200">${det.cls_conf}%</span>
+                    </div>
+                    <div class="text-sm font-bold text-white">${det.disease_name_vi || det.class_code}</div>
+                    <div class="text-[11px] font-mono text-slate-400">YOLO conf: ${det.det_conf}% | Mầm bệnh: ${det.disease_prob_total}%</div>
+                    <p class="text-xs text-slate-300 leading-relaxed">${det.treatment_recommendation || ''}</p>
+                `;
+                list.appendChild(card);
+            });
+
+            if (window.innerWidth < 1024) {
+                multiContainer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+        }
+
         // RENDER RESULTS TO DOM
         function renderResults(data) {
+            document.getElementById('multi-results-container').classList.add('hidden');
             const diag = data.diagnosis;
             const top3 = data.top3_candidates || [];
 

@@ -8,7 +8,10 @@ Su dung timm (PyTorch Image Models) va torchvision.
 import torch
 import torch.nn as nn
 import torchvision.models as tv_models
-import timm
+try:
+    import timm
+except ImportError:
+    timm = None
 
 def get_model(model_name: str, num_classes: int = 38, pretrained: bool = True):
     """
@@ -38,22 +41,30 @@ def get_model(model_name: str, num_classes: int = 38, pretrained: bool = True):
 
     # Su dung timm cho cac kien truc Vision Transformers va Modern ConvNets
     elif "convnext" in model_name_lower:
+        if timm is None:
+            raise ImportError("Thieu thu vien 'timm'. Hay chay: pip install timm>=0.9.12")
         timm_name = "convnext_tiny" if model_name_lower == "convnext_tiny" else model_name
         model = timm.create_model(timm_name, pretrained=pretrained, num_classes=num_classes)
         return model
 
     elif "swin" in model_name_lower:
+        if timm is None:
+            raise ImportError("Thieu thu vien 'timm'. Hay chay: pip install timm>=0.9.12")
         timm_name = "swin_tiny_patch4_window7_224" if model_name_lower == "swin_tiny" else model_name
         model = timm.create_model(timm_name, pretrained=pretrained, num_classes=num_classes)
         return model
 
     elif "efficientnet" in model_name_lower:
+        if timm is None:
+            raise ImportError("Thieu thu vien 'timm'. Hay chay: pip install timm>=0.9.12")
         timm_name = "tf_efficientnetv2_s.in21k_ft_in1k" if "v2" in model_name_lower else "efficientnet_b0"
         model = timm.create_model(timm_name, pretrained=pretrained, num_classes=num_classes)
         return model
 
     else:
         # Fallback qua timm generic
+        if timm is None:
+            raise ImportError("Thieu thu vien 'timm'. Hay chay: pip install timm>=0.9.12")
         try:
             model = timm.create_model(model_name, pretrained=pretrained, num_classes=num_classes)
             return model

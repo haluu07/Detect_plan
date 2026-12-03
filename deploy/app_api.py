@@ -13,6 +13,7 @@ import os
 import re
 import stat
 import time
+import base64
 import urllib.request
 import threading
 import subprocess
@@ -32,6 +33,7 @@ import sys
 sys.path.append(str(Path(__file__).resolve().parent.parent / "src"))
 from models import get_model
 from dataset import get_test_transforms
+from detect_and_classify import TwoStagePlantDetector
 
 # Thu muc chua template frontend
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
@@ -40,6 +42,7 @@ TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 CLASSES = []
 MODEL = None
+TWO_STAGE_DETECTOR = None
 TRANSFORM = get_test_transforms(img_size=224)
 
 # Tu dien tra cuu toan dien 38 lop benh cay trong (PlantVillage & PlantDoc)
@@ -112,24 +115,46 @@ DISEASE_INFO = {
 }
 
 def load_ai_model():
-    global MODEL, CLASSES
+    global MODEL, CLASSES, TWO_STAGE_DETECTOR
     base_dir = Path(__file__).resolve().parent.parent
     classes_path = base_dir / "data" / "processed" / "classes.json"
     
     with open(classes_path, "r", encoding="utf-8") as f:
         CLASSES = json.load(f)["classes"]
 
-    # Uu tien nap model da Domain Adaptation
-    ckpt_path = base_dir / "checkpoints" / "convnext_domain_adaptation" / "best_adaptation_model.pth"
-    if not ckpt_path.exists():
-        ckpt_path = base_dir / "checkpoints" / "convnext_tiny_strongaug" / "best_indomain_model.pth"
+    # Uu tien nap model Mixed Balanced -> Domain Adaptation -> StrongAug goc
+    candidates = [
+        base_dir / "checkpoints" / "mixed_balanced_convnext_tiny_strongaug" / "best_crossdomain_model.pth",
+        base_dir / "checkpoints" / "convnext_domain_adaptation" / "best_adaptation_model.pth",
+        base_dir / "checkpoints" / "convnext_tiny_strongaug" / "best_indomain_model.pth",
+    ]
+    ckpt_path = next((p for p in candidates if p.exists()), candidates[-1])
 
     MODEL = get_model("convnext_tiny", num_classes=len(CLASSES), pretrained=False)
     ckpt = torch.load(ckpt_path, map_location=DEVICE)
     MODEL.load_state_dict(ckpt.get("model_state_dict", ckpt))
     MODEL.to(DEVICE)
     MODEL.eval()
-    print(f"[API] Đã nạp thành công mô hình AI ({ckpt_path.name}) trên thiết bị {DEVICE}!")
+    print(f"[API] Đã nạp thành công mô hình AI ({ckpt_path}) trên thiết bị {DEVICE}!")
+
+    # Nap optional 2-Stage YOLO Leaf Detector neu da train
+    yolo_weights = base_dir / "checkpoints" / "leaf_detector_yolo" / "best.pt"
+    if yolo_weights.exists():
+        try:
+            TWO_STAGE_DETECTOR = TwoStagePlantDetector(
+                yolo_weights=str(yolo_weights),
+                classifier_checkpoint=str(ckpt_path),
+                classes_json=str(classes_path),
+                model_name="convnext_tiny",
+                device=DEVICE,
+            )
+            print(f"[API] Đã kích hoạt chế độ 2-Stage Multi-Leaf Detection ({yolo_weights.name})!")
+        except Exception as e:
+            TWO_STAGE_DETECTOR = None
+            print(f"[API] Không thể nạp YOLO Detector ({e}). Endpoint /predict_multi tạm tắt.")
+    else:
+        TWO_STAGE_DETECTOR = None
+        print("[API] Chưa có checkpoints/leaf_detector_yolo/best.pt -> Chỉ bật chế độ 1 lá (/predict).")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -166,7 +191,8 @@ def health_check():
         "status": "online",
         "service": "Plant Disease Diagnosis AI Engine",
         "device": str(DEVICE),
-        "total_classes": len(CLASSES)
+        "total_classes": len(CLASSES),
+        "two_stage_available": TWO_STAGE_DETECTOR is not None,
     }
 
 @app.post("/predict")
@@ -275,6 +301,58 @@ async def predict_plant_disease(file: UploadFile = File(...)):
             "treatment_recommendation": treatment_advice
         },
         "top3_candidates": top3
+    }
+
+
+@app.post("/predict_multi")
+async def predict_multi_plants(file: UploadFile = File(...)):
+    """
+    Endpoint 2-Stage: Phat hien nhieu la/cay trong cung 1 anh (ke ca cay benh + cay khoe)
+    bang YOLO Leaf Detector + ConvNeXt-Tiny Classifier.
+    """
+    if TWO_STAGE_DETECTOR is None:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Chế độ quét nhiều lá (2-Stage YOLO) chưa sẵn sàng vì thiếu trọng số "
+                "`checkpoints/leaf_detector_yolo/best.pt`. Hãy chạy `python src/train_leaf_detector.py` trước!"
+            ),
+        )
+
+    if not file.content_type.startswith("image/"):
+        raise HTTPException(status_code=400, detail="File tải lên bắt buộc phải là hình ảnh (jpg, png)!")
+
+    content = await file.read()
+    try:
+        img_pil = Image.open(io.BytesIO(content)).convert("RGB")
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Không thể đọc file ảnh: {str(e)}")
+
+    result = TWO_STAGE_DETECTOR.predict_image(img_pil)
+    annotated_pil = TWO_STAGE_DETECTOR.annotate_image(img_pil, result)
+
+    buf = io.BytesIO()
+    annotated_pil.save(buf, format="JPEG", quality=92)
+    annotated_b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
+
+    enriched_detections = []
+    for det in result["detections"]:
+        cls_code = det["class_code"]
+        info = DISEASE_INFO.get(cls_code, {
+            "vi_name": cls_code.replace("___", " - ").replace("_", " "),
+            "advice": "Theo dõi thêm vết bệnh và chăm sóc cây định kỳ."
+        })
+        enriched_detections.append({
+            **det,
+            "disease_name_vi": info["vi_name"],
+            "treatment_recommendation": info["advice"],
+        })
+
+    return {
+        "success": True,
+        "summary": result["summary"],
+        "detections": enriched_detections,
+        "annotated_image_base64": f"data:image/jpeg;base64,{annotated_b64}",
     }
 
 def start_tunnel(port: int):

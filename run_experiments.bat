@@ -1,40 +1,59 @@
 @echo off
 REM ==============================================================================
-REM SCRIPT CHAY TOAN BO EXPERIMENT TREN WINDOWS POWERSHELL / CMD
+REM SCRIPT CHAY TOAN BO THUC NGHIEM DONG NHAT 20 EPOCHS TREN WINDOWS
 REM ==============================================================================
 
+set GPU_ID=0
+set BATCH_SIZE=32
+set EPOCHS=20
+set PATIENCE=0
+set LR=1e-4
+set SEED=42
+
 echo ======================================================================
-echo  PLANT DISEASE RECOGNITION AND CROSS-DOMAIN GENERALIZATION EXPERIMENT
+echo  PLANT DISEASE RECOGNITION & CROSS-DOMAIN RESEARCH (UNIFIED 20 EPOCHS)
 echo ======================================================================
 
-REM 1. Cai dat thu vien
 echo [Buoc 1] Cai dat dependencies...
 pip install -r requirements.txt
 
-REM 2. Download du lieu
-echo [Buoc 2] Tai du lieu PlantVillage va PlantDoc...
+echo [Buoc 2] Tai va tien xu ly du lieu Classification + YOLO Detection...
 python scripts/download_datasets.py
+python scripts/prepare_datasets.py --seed %SEED%
+python scripts/prepare_detection_dataset.py --seed %SEED%
 
-REM 3. Tien xu ly du lieu va mapping
-echo [Buoc 3] Tien xu ly du lieu va tao cross-domain mapping...
-python scripts/prepare_datasets.py
-
-REM 4. Chay Baseline 1 (HOG + SVM)
-echo [Buoc 4] Chay Baseline 1: HOG + SVM...
+echo [Buoc 3] Chay Baseline 1: HOG + SVM...
 python src/baseline_hog_svm.py --max_train_samples 15000
 
-REM 5. Train ResNet-50
-echo [Buoc 5] Train ResNet-50 Baseline...
-python src/train.py --model resnet50 --epochs 15 --batch_size 32 --lr 1e-4 --patience 4
+echo [Exp 1] Lab -^> Field (20 Epochs dong nhat)...
+python src/train.py --model mobilenet_v2 --experiment_mode lab_to_field --epochs %EPOCHS% --patience %PATIENCE% --batch_size %BATCH_SIZE% --lr %LR% --seed %SEED% --gpu_id %GPU_ID%
+python src/train.py --model resnet50 --experiment_mode lab_to_field --epochs %EPOCHS% --patience %PATIENCE% --batch_size %BATCH_SIZE% --lr %LR% --seed %SEED% --gpu_id %GPU_ID%
+python src/train.py --model convnext_tiny --experiment_mode lab_to_field --epochs %EPOCHS% --patience %PATIENCE% --batch_size %BATCH_SIZE% --lr %LR% --seed %SEED% --strong_aug --gpu_id %GPU_ID%
 
-REM 6. Train ConvNeXt-Tiny de xuat
-echo [Buoc 6] Train ConvNeXt-Tiny (Strong Augmentations)...
-python src/train.py --model convnext_tiny --epochs 20 --batch_size 32 --lr 1e-4 --strong_aug --patience 5
+echo [Exp 2] Chieu nguoc Field -^> Lab (20 Epochs dong nhat)...
+python src/train.py --model resnet50 --experiment_mode field_to_lab --epochs %EPOCHS% --patience %PATIENCE% --batch_size %BATCH_SIZE% --lr %LR% --seed %SEED% --gpu_id %GPU_ID%
+python src/train.py --model convnext_tiny --experiment_mode field_to_lab --epochs %EPOCHS% --patience %PATIENCE% --batch_size %BATCH_SIZE% --lr %LR% --seed %SEED% --strong_aug --gpu_id %GPU_ID%
 
-REM 7. Danh gia Cross-Domain
-echo [Buoc 7] Danh gia Cross-Domain tren PlantDoc...
-python src/evaluate_cross_domain.py --checkpoint checkpoints\resnet50_standard\best_indomain_model.pth --model resnet50
-python src/evaluate_cross_domain.py --checkpoint checkpoints\convnext_tiny_strongaug\best_indomain_model.pth --model convnext_tiny
+echo [Exp 3] Domain Adaptation (20 Epochs dong nhat)...
+python src/domain_adaptation.py --epochs %EPOCHS% --lr 3e-5 --seed %SEED% --gpu_id %GPU_ID%
+
+echo [Exp 4] Mixed-Domain Research: Naive vs Balanced (20 Epochs dong nhat)...
+python src/train.py --model convnext_tiny --experiment_mode mixed_naive --epochs %EPOCHS% --patience %PATIENCE% --batch_size %BATCH_SIZE% --lr %LR% --seed %SEED% --strong_aug --gpu_id %GPU_ID%
+python src/train.py --model convnext_tiny --experiment_mode mixed_balanced --field_ratio 0.5 --epochs %EPOCHS% --patience %PATIENCE% --batch_size %BATCH_SIZE% --lr %LR% --seed %SEED% --strong_aug --gpu_id %GPU_ID%
+
+echo [Exp 5] 2-Stage Multi-Leaf Detection (YOLO + ConvNeXt-Tiny)...
+python src/train_leaf_detector.py --epochs 30 --patience 0 --batch 16 --seed %SEED% --gpu_id %GPU_ID%
+python src/detect_and_classify.py --evaluate --demo_grid --num_images 6 --gpu_id %GPU_ID%
+
+echo [Buoc Cuoi] Danh gia Cross-Domain va xuat bieu do tong hop...
+python src/evaluate_cross_domain.py --checkpoint checkpoints\resnet50_standard\best_indomain_model.pth --gpu_id %GPU_ID%
+python src/evaluate_cross_domain.py --checkpoint checkpoints\convnext_tiny_strongaug\best_indomain_model.pth --gpu_id %GPU_ID%
+python src/evaluate_cross_domain.py --checkpoint checkpoints\field_to_lab_convnext_tiny_strongaug\best_indomain_model.pth --gpu_id %GPU_ID%
+python src/evaluate_cross_domain.py --checkpoint checkpoints\mixed_naive_convnext_tiny_strongaug\best_crossdomain_model.pth --gpu_id %GPU_ID%
+python src/evaluate_cross_domain.py --checkpoint checkpoints\mixed_balanced_convnext_tiny_strongaug\best_crossdomain_model.pth --gpu_id %GPU_ID%
+
+python src/plot_results.py --multi_compare --output reports\unified_20epoch_curves.png
+python scripts/plot_comparison.py
 
 echo ======================================================================
 echo  HOAN TAT THUC NGHIEM! KET QUA DUOC LUU TAI reports\

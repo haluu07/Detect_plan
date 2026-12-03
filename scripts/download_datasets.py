@@ -124,9 +124,39 @@ def download_plantdoc(target_dir: Path):
         print(f"  cp -r PlantDoc-Dataset/train PlantDoc-Dataset/test \"{pd_dir.resolve()}/\"")
         print("!"*60 + "\n")
 
+def download_plantdoc_detection(target_dir: Path):
+    """
+    PlantDoc Object Detection Dataset: Anh thuc dia co nhan bounding box cho tung la (benh & khoe)
+    """
+    det_dir = target_dir / "plantdoc_detection"
+    existing_imgs = list(det_dir.rglob("*.jpg")) + list(det_dir.rglob("*.png")) + list(det_dir.rglob("*.JPG")) if det_dir.exists() else []
+    if len(existing_imgs) > 100:
+        print(f"[INFO] PlantDoc-Object-Detection da ton tai tai: {det_dir} ({len(existing_imgs)} anh)")
+        return
+
+    print("\n" + "="*60)
+    print(" BẮT ĐẦU TẢI PLANTDOC OBJECT DETECTION DATASET (Bounding Box)")
+    print("="*60)
+
+    github_url = "https://github.com/pratikkayal/PlantDoc-Object-Detection-Dataset.git"
+    if det_dir.exists():
+        shutil.rmtree(det_dir, ignore_errors=True)
+
+    print(f"[+] Dang clone PlantDoc-Object-Detection tu GitHub ({github_url})...")
+    ret = os.system(f"git clone --depth 1 {github_url} \"{det_dir}\"")
+    if ret == 0:
+        print(f"[OK] Da clone thanh cong PlantDoc-Object-Detection vao {det_dir}")
+        return
+
+    print("\n" + "!"*60)
+    print("HƯỚNG DẪN TẢI THỦ CÔNG PLANTDOC OBJECT DETECTION:")
+    print(f"  git clone --depth 1 {github_url} \"{det_dir.resolve()}\"")
+    print("!"*60 + "\n")
+
 def main():
-    parser = argparse.ArgumentParser(description="Tool tai du lieu PlantVillage va PlantDoc")
+    parser = argparse.ArgumentParser(description="Tool tai du lieu PlantVillage, PlantDoc va PlantDoc-Object-Detection")
     parser.add_argument("--data_dir", type=str, default=str(DATA_DIR), help="Thu muc goc chua du lieu")
+    parser.add_argument("--skip_detection", action="store_true", help="Bo qua buoc tai PlantDoc-Object-Detection")
     args = parser.parse_args()
 
     data_path = Path(args.data_dir)
@@ -135,6 +165,8 @@ def main():
     print(f"[INFO] Thu muc du lieu: {data_path.resolve()}")
     download_plantvillage(data_path)
     download_plantdoc(data_path)
+    if not args.skip_detection:
+        download_plantdoc_detection(data_path)
     print("\n[HOAN TAT] Kiem tra du lieu san sang trong thu muc data/!")
 
 if __name__ == "__main__":

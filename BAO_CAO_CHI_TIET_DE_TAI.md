@@ -90,33 +90,38 @@ Detect_plan/
 └── reports/                        # Nơi lưu toàn bộ biểu đồ, đồ thị và bảng số liệu
 ```
 
-### Các lệnh vận hành chính trên Server:
-1. **Tiền xử lý dữ liệu**:
+### Các lệnh vận hành chính trên Server (Chuẩn hóa đồng nhất 20 Epochs):
+1. **Tiền xử lý dữ liệu (Classification + YOLO Detection)**:
    ```bash
-   python scripts/prepare_datasets.py
+   python scripts/prepare_datasets.py --seed 42
+   python scripts/prepare_detection_dataset.py --seed 42
    ```
-2. **Huấn luyện Baseline ResNet-50**:
+2. **Chiều xuôi `Lab -> Field` (20 Epochs, tắt Early Stopping `--patience 0`)**:
    ```bash
-   python src/train.py --model resnet50 --gpu_id 1 --batch_size 32
+   python src/train.py --model mobilenet_v2 --experiment_mode lab_to_field --epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42 --gpu_id 0
+   python src/train.py --model resnet50 --experiment_mode lab_to_field --epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42 --gpu_id 0
+   python src/train.py --model convnext_tiny --experiment_mode lab_to_field --epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42 --strong_aug --gpu_id 0
    ```
-3. **Huấn luyện Baseline MobileNetV2**:
+3. **Chiều ngược `Field -> Lab` (20 Epochs)**:
    ```bash
-   python src/train.py --model mobilenet_v2 --gpu_id 1 --batch_size 32
+   python src/train.py --model resnet50 --experiment_mode field_to_lab --epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42 --gpu_id 0
+   python src/train.py --model convnext_tiny --experiment_mode field_to_lab --epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42 --strong_aug --gpu_id 0
    ```
-4. **Huấn luyện Mô hình Đề xuất ConvNeXt-Tiny (Strong Augmentations)**:
+4. **Thích ứng miền & Nghiên cứu Trộn dữ liệu (`Mixed Naive` vs `Mixed Balanced`, 20 Epochs)**:
    ```bash
-   python src/train.py --model convnext_tiny --gpu_id 1 --batch_size 32 --strong_aug --epochs 20
+   python src/domain_adaptation.py --epochs 20 --lr 3e-5 --seed 42 --gpu_id 0
+   python src/train.py --model convnext_tiny --experiment_mode mixed_naive --epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42 --strong_aug --gpu_id 0
+   python src/train.py --model convnext_tiny --experiment_mode mixed_balanced --field_ratio 0.5 --epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42 --strong_aug --gpu_id 0
    ```
-5. **Thích ứng miền dữ liệu (Domain Adaptation)**:
+5. **Hệ thống 2-Stage Phát hiện lá bệnh trong ảnh có cả cây khỏe**:
    ```bash
-   python src/domain_adaptation.py --gpu_id 1 --epochs 10 --lr 3e-5
+   python src/train_leaf_detector.py --epochs 30 --patience 0 --batch 16 --seed 42 --gpu_id 0
+   python src/detect_and_classify.py --evaluate --demo_grid --num_images 6 --gpu_id 0
    ```
-6. **Đánh giá và xuất Ma trận nhầm lẫn (Confusion Matrix)**:
+6. **Đánh giá và xuất biểu đồ tổng hợp đồng nhất 20 Epochs**:
    ```bash
-   python src/evaluate_cross_domain.py --checkpoint checkpoints/convnext_tiny_strongaug/best_indomain_model.pth --model convnext_tiny --gpu_id 1
-   ```
-7. **Cập nhật biểu đồ cột so sánh tổng quan**:
-   ```bash
+   python src/evaluate_cross_domain.py --checkpoint checkpoints/convnext_tiny_strongaug/best_indomain_model.pth --gpu_id 0
+   python src/plot_results.py --multi_compare --output reports/unified_20epoch_curves.png
    python scripts/plot_comparison.py
    ```
 
@@ -251,4 +256,34 @@ Khi đứng trước Hội đồng chấm đề tài, nhóm nên triển khai m�
 3. **Minh chứng Thực nghiệm & Kết luận (Slide 7-9)**:
    * Chiếu [ẢNH 6: Biểu đồ cột tổng hợp]: Chỉ rõ độ chính xác thực tế ngoài đồng đã được kéo từ **30.70% lên 45.61%** (tăng trưởng gần +50% tương đối).
    * Chiếu [ẢNH 4 & 5: Ma trận nhầm lẫn]: Giải thích các trường hợp mô hình phân loại chính xác và các ca nhầm lẫn thực tế.
-   * Chạy demo trực tiếp lệnh `python src/predict.py --image ...` để minh họa khả năng ứng dụng thực tiễn của đề tài.
+   * Chạy demo trực tiếp lệnh `python src/predict.py --image ...` hoặc chế độ 2-Stage `python src/detect_and_classify.py --image ...` để minh họa khả năng ứng dụng thực tiễn của đề tài.
+
+---
+
+## 7. MỞ RỘNG NGHIÊN CỨU THEO GÓP Ý HỘI ĐỒNG / GIẢNG VIÊN HƯỚNG DẪN
+
+### 7.1. Chiều ngược lại: Train Thực địa (`Field`) $\rightarrow$ Test Phòng Lab (`Lab`)
+* **Thiết kế**: Chia tách nghiêm ngặt cấu trúc gốc của PlantDoc thành `plantdoc_train.csv` (85% của `train/`), `plantdoc_val.csv` (15% của `train/`) và `plantdoc_test.csv` (`test/` độc lập, không rò rỉ dữ liệu).
+* **Đánh giá công bằng trên tập lớp giao nhau**: Do PlantDoc chỉ giao nhau một tập con lớp với 38 lớp của PlantVillage, khi kiểm thử chiều `Field → Lab`, mô hình được đánh giá trên `plantvillage_test_shared.csv` (`shared_classes.json`) để phản ánh đúng khả năng tổng quát hóa ngược từ ảnh nhiều nhiễu tự nhiên sang ảnh phòng lab sạch.
+
+### 7.2. Nghiên cứu trộn dữ liệu Thực địa + Phòng Lab (`Mixed-Domain Training`)
+* **Thách thức mất cân bằng miền (~16:1)**: Tập Train phòng lab (~38.013 ảnh) áp đảo hoàn toàn tập Train thực địa (~2.000 ảnh).
+* **Đối chứng khoa học**:
+  1. `mixed_naive`: Gộp thẳng `plantvillage_train` + `plantdoc_train` (giữ nguyên tập `test` tách biệt hoàn toàn).
+  2. `mixed_balanced`: Áp dụng `WeightedRandomSampler` cân bằng xác suất lấy mẫu giữa 2 miền (`--field_ratio 0.5`), giúp mỗi batch có ~50% ảnh Lab và ~50% ảnh Field mà không cần xóa dữ liệu Lab.
+* **Khung bảng tổng hợp mở rộng (Đồng nhất 20 Epochs)**:
+
+| Phương Pháp / Chế Độ | Số Epoch | Lab Acc (%) | Lab Shared Acc (%) | Field Acc (%) | Ghi chú |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **ResNet-50 (`field_to_lab`)** | 20 | — | *(chờ kết quả server)* | *(chờ kết quả server)* | Chiều ngược |
+| **ConvNeXt-Tiny (`field_to_lab`)** | 20 | — | *(chờ kết quả server)* | *(chờ kết quả server)* | Chiều ngược + StrongAug |
+| **ConvNeXt (`mixed_naive`)** | 20 | *(chờ kết quả server)* | *(chờ kết quả server)* | *(chờ kết quả server)* | Gộp thẳng Lab + Field |
+| **ConvNeXt (`mixed_balanced`)** | 20 | *(chờ kết quả server)* | *(chờ kết quả server)* | *(chờ kết quả server)* | Weighted Sampler 50/50 |
+
+### 7.3. Phát hiện cây bệnh trong ảnh có cả cây khỏe (2-Stage: YOLO + ConvNeXt-Tiny)
+* **Kiến trúc**:
+  * **Stage 1**: Huấn luyện **YOLO 1-class (`leaf`)** trên bộ `PlantDoc-Object-Detection-Dataset` để khoanh vùng mọi lá/cây trong ảnh thực địa.
+  * **Stage 2**: Cắt từng vùng lá (padding 8%) đưa qua **ConvNeXt-Tiny** kết hợp **Binary Disease Aggregation** (tổng xác suất các lớp bệnh $\ge 0.35$) để phân định **Lá bệnh (khung đỏ)** vs **Lá khỏe (khung xanh)** trên cùng một bức ảnh.
+* **Chỉ số đánh giá 2-Stage (`reports/two_stage_evaluation.json`)**:
+  * Stage 1 Leaf Detection: `mAP@0.5`, `Precision`, `Recall` (IoU $\ge 0.5$).
+  * Stage 2 Binary Diseased-vs-Healthy: `Accuracy`, `Precision`, `Recall`, `F1-Score` và tỷ lệ phát hiện đúng cây bệnh trên các ảnh thực địa chứa **cả lá bệnh lẫn lá khỏe** (`mixed_image_diseased_detection_rate_pct`).
