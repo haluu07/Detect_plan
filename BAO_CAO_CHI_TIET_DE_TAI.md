@@ -57,7 +57,7 @@ PlantVillage có 38 lớp nhãn trong khi PlantDoc chỉ có tập con gồm kho
 | **2** | **ResNet-50** | Deep CNN (50 layers) | Baseline tiêu chuẩn ngành | Kiến trúc Residual Connection kinh điển, Data Augmentation tiêu chuẩn |
 | **3** | **MobileNetV2** | Lightweight CNN | Baseline cho thiết bị di động | Tích chập tách kênh (Depthwise Separable Conv), tối ưu cho Edge/Mobile |
 | **4** | **ConvNeXt-Tiny (Zero-shot)** | Modern ConvNet | **Mô hình đề xuất cấp 1** | Cửa sổ tích chập lớn (7x7), Inverted Bottleneck, kết hợp **RandAugment & ColorJitter** để phá vỡ nền lab |
-| **5** | **ConvNeXt + Domain Adaptation** | Few-Shot Transfer Learning | **Giải pháp đột phá cấp 2** | Nạp trọng số lab, thích ứng miền với một lượng nhỏ ảnh thực địa (LR = 3e-5) |
+| **5** | **ConvNeXt + Supervised Domain Adaptation** | Supervised Domain Adaptation (Fine-Tuning) | **Giải pháp đột phá cấp 2** | Nạp trọng số lab, fine-tune có giám sát trên PlantDoc Train (chọn model theo `plantdoc_val`, LR = 3e-5) |
 
 ---
 
@@ -114,11 +114,12 @@ Detect_plan/
    python src/train.py --model convnext_tiny --experiment_mode mixed_naive --epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42 --strong_aug --gpu_id 0
    python src/train.py --model convnext_tiny --experiment_mode mixed_balanced --field_ratio 0.5 --epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42 --strong_aug --gpu_id 0
    ```
-5. **Hệ thống 2-Stage Phát hiện lá bệnh trong ảnh có cả cây khỏe**:
+5. **Hệ thống 2-Stage Phát hiện lá bệnh trong ảnh có cả cây khỏe (kèm lọc 27 lớp giao nhau & ảnh Mixed-Health)**:
    ```bash
    python src/train_leaf_detector.py --epochs 30 --patience 0 --batch 16 --seed 42 --gpu_id 0
-   python src/detect_and_classify.py --evaluate --demo_grid --num_images 6 --gpu_id 0
+   python src/detect_and_classify.py --evaluate --demo_grid --mixed_health_demo --mask_to_shared --num_images 6 --gpu_id 0
    ```
+   > *Lưu ý trình bày*: Không đưa biểu đồ `Confusion Matrix Normalized` mặc định của Ultralytics 1-class `leaf` vào báo cáo vì toàn bộ False Positive trên nền bị quy về 1.00 theo cột `background`, dễ gây hiểu nhầm. Thay bằng bảng `mAP@0.5 / Precision / Recall` và Ma trận nhầm lẫn nhị phân `two_stage_binary_cm.png` của Stage 2.
 6. **Đánh giá và xuất biểu đồ tổng hợp đồng nhất 20 Epochs**:
    ```bash
    python src/evaluate_cross_domain.py --checkpoint checkpoints/convnext_tiny_strongaug/best_indomain_model.pth --gpu_id 0

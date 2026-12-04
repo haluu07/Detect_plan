@@ -22,9 +22,10 @@
   2. **Stage 2 (`src/detect_and_classify.py`)**: Cắt từng vùng lá đã phát hiện đưa qua **ConvNeXt-Tiny** kết hợp **Binary Disease Aggregation** (`disease_prob_total >= 0.35`) để gắn nhãn từng vùng thành **BỆNH (khung đỏ)** hoặc **KHỎE MẠNH (khung xanh)** ngay trong cùng một bức ảnh.
 * Tích hợp sẵn vào giao diện Web & API (`POST /predict_multi` trong `deploy/app_api.py`).
 
-### 1.4. Quy chuẩn đồng nhất 20 Epochs & Data Augmentation (`--strong_aug`)
-* Tất cả các thực nghiệm phân loại (`MobileNetV2`, `ResNet-50`, `ConvNeXt-Tiny`, `Field→Lab`, `Domain Adaptation`, `Mixed Naive`, `Mixed Balanced`) đều được chuẩn hóa chạy **đồng nhất 20 epochs** và **dùng chung Strong Augmentation (`--strong_aug`)** (`--epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42`) để đảm bảo so sánh giữa các kiến trúc mô hình và chiến lược hoàn toàn công bằng.
-* Tắt Early Stopping mặc định (`--patience 0`) để trục hoành trên đồ thị Learning Curve đồng nhất 1..20, đồng thời vẫn tự động lưu checkpoint tốt nhất (`best_indomain_model.pth`, `best_crossdomain_model.pth`).
+### 1.4. Quy chuẩn đồng nhất 20 Epochs, Validation-only Selection & Data Augmentation (`--strong_aug`)
+* Tất cả các thực nghiệm phân loại (`MobileNetV2`, `ResNet-50`, `ConvNeXt-Tiny`, `Field→Lab`, `Supervised Domain Adaptation`, `Mixed Naive`, `Mixed Balanced`) đều được chuẩn hóa chạy **đồng nhất 20 epochs** và **dùng chung Strong Augmentation (`--strong_aug`)** (`--epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42`) để đảm bảo so sánh giữa các kiến trúc mô hình và chiến lược hoàn toàn công bằng.
+* **Chống rò rỉ dữ liệu Test (Zero Test-Set Leakage)**: Checkpoint tốt nhất (`best_indomain_model.pth` / `best_adaptation_model.pth`) được chọn **nghiêm ngặt chỉ dựa trên tập Validation (`val_acc`)**. Toàn bộ chỉ số Lab Test và Field Test trong bảng tổng hợp đều được đánh giá tại **cùng một `Selected Epoch`** duy nhất.
+* Tắt Early Stopping mặc định (`--patience 0`) để trục hoành trên đồ thị Learning Curve đồng nhất 1..20.
 
 ---
 
@@ -102,7 +103,7 @@ python src/train.py --model resnet50 --experiment_mode field_to_lab --epochs 20 
 python src/train.py --model convnext_tiny --experiment_mode field_to_lab --epochs 20 --patience 0 --batch_size 32 --lr 1e-4 --seed 42 --strong_aug
 ```
 
-### Bước 6: Thực nghiệm 3 — Domain Adaptation (20 Epochs)
+### Bước 6: Thực nghiệm 3 — Supervised Domain Adaptation (Fine-Tuning, 20 Epochs)
 ```bash
 python src/domain_adaptation.py --epochs 20 --lr 3e-5 --seed 42
 ```
@@ -116,17 +117,18 @@ python src/train.py --model convnext_tiny --experiment_mode mixed_balanced --fie
 ### Bước 8: Thực nghiệm 5 — Phát hiện đa lá bệnh & khỏe trong cùng ảnh (2-Stage YOLO + ConvNeXt)
 ```bash
 python src/train_leaf_detector.py --epochs 30 --patience 0 --batch 16 --seed 42
-python src/detect_and_classify.py --evaluate --demo_grid --num_images 6
+python src/detect_and_classify.py --evaluate --demo_grid --mixed_health_demo --mask_to_shared --num_images 6
 ```
 
-### Bước 9: Đánh giá tổng hợp & Xuất biểu đồ so sánh
+### Bước 9: Đánh giá tổng hợp (Validation-Selected Checkpoints) & Xuất biểu đồ so sánh
 ```bash
 python src/evaluate_cross_domain.py --checkpoint checkpoints/mobilenet_v2_strongaug/best_indomain_model.pth
 python src/evaluate_cross_domain.py --checkpoint checkpoints/resnet50_strongaug/best_indomain_model.pth
 python src/evaluate_cross_domain.py --checkpoint checkpoints/convnext_tiny_strongaug/best_indomain_model.pth
 python src/evaluate_cross_domain.py --checkpoint checkpoints/field_to_lab_convnext_tiny_strongaug/best_indomain_model.pth
-python src/evaluate_cross_domain.py --checkpoint checkpoints/mixed_naive_convnext_tiny_strongaug/best_crossdomain_model.pth
-python src/evaluate_cross_domain.py --checkpoint checkpoints/mixed_balanced_convnext_tiny_strongaug/best_crossdomain_model.pth
+python src/evaluate_cross_domain.py --checkpoint checkpoints/convnext_domain_adaptation/best_adaptation_model.pth
+python src/evaluate_cross_domain.py --checkpoint checkpoints/mixed_naive_convnext_tiny_strongaug/best_indomain_model.pth
+python src/evaluate_cross_domain.py --checkpoint checkpoints/mixed_balanced_convnext_tiny_strongaug/best_indomain_model.pth
 
 python src/plot_results.py --multi_compare --output reports/unified_20epoch_curves.png
 python scripts/plot_comparison.py

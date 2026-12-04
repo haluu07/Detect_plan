@@ -17,7 +17,7 @@ MODE_LABELS = {
     "field_to_lab": "Train Field -> Test Lab (Reverse)",
     "mixed_naive": "Mixed-Domain (Naive)",
     "mixed_balanced": "Mixed-Domain (Balanced Sampler)",
-    "domain_adaptation": "Domain Adaptation (Few-shot Field)",
+    "domain_adaptation": "Supervised Domain Adaptation (Fine-tuning)",
 }
 
 

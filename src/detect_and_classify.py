@@ -5,9 +5,12 @@ He thong 2-Stage Multi-Leaf Disease Detection:
 
 Ho tro:
 1. Import truc tiep class `TwoStagePlantDetector` vao FastAPI (`deploy/app_api.py`)
-2. Chay CLI chan doan 1 anh (`--image`)
-3. Chay CLI tao luoi minh hoa cac anh co ca cay benh & cay khoe (`--demo_grid`)
-4. Chay CLI danh gia dinh luong tren tap PlantDoc Detection Test (`--evaluate`)
+2. `--mask_to_shared`: Gioi han dau ra Stage 2 trong 27 lop giao nhau (`shared_classes.json`)
+   de tranh du doan nham sang 11 lop chi co trong phong Lab (vd: Corn_(maize)___healthy).
+3. `--image`: Chan doan 1 anh
+4. `--demo_grid`: Tao luoi anh minh hoa tren tap PlantDoc Detection Test
+5. `--mixed_health_demo`: Tao & danh gia luoi anh ghep thuc te co CA cay benh lan cay khoe trong cung khung hinh
+6. `--evaluate`: Danh gia dinh luong tren tap PlantDoc Detection Test (`test_annotations.csv`)
 """
 
 import os
@@ -67,6 +70,7 @@ class TwoStagePlantDetector:
         det_iou: float = 0.45,
         pad_ratio: float = 0.08,
         disease_threshold: float = 0.35,
+        shared_classes_json: str = None,
     ):
         try:
             from ultralytics import YOLO
@@ -82,8 +86,17 @@ class TwoStagePlantDetector:
         with open(classes_json, "r", encoding="utf-8") as f:
             self.classes = json.load(f)["classes"]
 
-        self.healthy_indices = [i for i, c in enumerate(self.classes) if "healthy" in c.lower()]
-        self.disease_indices = [i for i, c in enumerate(self.classes) if "healthy" not in c.lower()]
+        self.disallowed_indices = []
+        allowed_set = set(range(len(self.classes)))
+        if shared_classes_json and os.path.exists(shared_classes_json):
+            with open(shared_classes_json, "r", encoding="utf-8") as f:
+                shared_indices = json.load(f).get("shared_label_indices", [])
+            if shared_indices:
+                allowed_set = set(int(i) for i in shared_indices)
+                self.disallowed_indices = [i for i in range(len(self.classes)) if i not in allowed_set]
+
+        self.healthy_indices = [i for i, c in enumerate(self.classes) if i in allowed_set and "healthy" in c.lower()]
+        self.disease_indices = [i for i, c in enumerate(self.classes) if i in allowed_set and "healthy" not in c.lower()]
 
         self.yolo = YOLO(str(yolo_weights))
         self.classifier = get_model(model_name, num_classes=len(self.classes), pretrained=False)
@@ -101,6 +114,8 @@ class TwoStagePlantDetector:
         batch_tensor = torch.stack([self.transform(c) for c in crops]).to(self.device)
         with torch.no_grad():
             logits = self.classifier(batch_tensor)
+            if self.disallowed_indices:
+                logits[:, self.disallowed_indices] = -1e9
             probs_batch = F.softmax(logits, dim=1)
 
         results = []
@@ -119,7 +134,6 @@ class TwoStagePlantDetector:
             else:
                 best_dis_class = raw_top1_class
 
-            # Binary Disease Aggregation: tong xac suat mam benh >= nguong -> ket luan benh
             if prob_disease_total >= self.disease_threshold:
                 is_healthy = False
                 if "healthy" in raw_top1_class.lower():
@@ -170,7 +184,6 @@ class TwoStagePlantDetector:
 
         fallback_whole = False
         if len(boxes_xyxy) == 0:
-            # Fallback neu YOLO khong bat duoc box nao: phan tich toan anh
             fallback_whole = True
             boxes_xyxy = [[0.0, 0.0, float(w), float(h)]]
             det_confs = [1.0]
@@ -210,7 +223,6 @@ class TwoStagePlantDetector:
                 **c_out,
             })
 
-        # Sap xep uu tien la benh len truoc, sau do den do tu tin giam dan
         detections.sort(key=lambda d: (d["is_healthy"], -d["cls_conf"]))
         for idx, det in enumerate(detections, 1):
             det["id"] = idx
@@ -270,7 +282,9 @@ class TwoStagePlantDetector:
 
 
 def resolve_default_classifier() -> str:
+    """Uu tien checkpoint duoc chon theo Validation (tranh Test Set Leakage)"""
     candidates = [
+        "checkpoints/mixed_balanced_convnext_tiny_strongaug/best_indomain_model.pth",
         "checkpoints/mixed_balanced_convnext_tiny_strongaug/best_crossdomain_model.pth",
         "checkpoints/convnext_domain_adaptation/best_adaptation_model.pth",
         "checkpoints/convnext_tiny_strongaug/best_indomain_model.pth",
@@ -278,7 +292,7 @@ def resolve_default_classifier() -> str:
     for c in candidates:
         if os.path.exists(c):
             return c
-    return candidates[-1]
+    return candidates[0]
 
 
 def evaluate_two_stage(detector: TwoStagePlantDetector, test_ann_csv: Path, output_dir: Path, iou_thresh: float = 0.5):
@@ -417,7 +431,6 @@ def generate_demo_grid(detector: TwoStagePlantDetector, test_ann_csv: Path, outp
     ).reset_index()
     stats["n_healthy"] = stats["n_boxes"] - stats["n_diseased"]
     stats["is_mixed"] = (stats["n_diseased"] > 0) & (stats["n_healthy"] > 0)
-    # Uu tien anh co ca la benh + la khoe, sau do den anh nhieu la
     stats = stats.sort_values(by=["is_mixed", "n_boxes"], ascending=[False, False]).head(num_images)
 
     n = len(stats)
@@ -449,14 +462,133 @@ def generate_demo_grid(detector: TwoStagePlantDetector, test_ann_csv: Path, outp
     print(f"[SAVED] Da xuat anh luoi 2-Stage tai: {output_path.resolve()}")
 
 
+def generate_mixed_health_demo(detector: TwoStagePlantDetector, test_ann_csv: Path, output_dir: Path, num_images: int = 6):
+    """
+    Ghep cac cap anh thuc te tu tap Test (ben trai: cay/la BENH, ben phai: cay/la KHOE cung hoac khac loai)
+    de minh hoa & danh gia dinh luong kha nang phat hien dong thoi cay benh va cay khoe trong cung 1 khung hinh.
+    """
+    df = pd.read_csv(test_ann_csv)
+    img_stats = df.groupby("filename").agg(
+        image_path=("image_path", "first"),
+        mapped_cls=("mapped_pv_class", "first"),
+        n_boxes=("is_diseased", "count"),
+        n_diseased=("is_diseased", "sum"),
+    ).reset_index()
+    img_stats["n_healthy"] = img_stats["n_boxes"] - img_stats["n_diseased"]
+
+    diseased_pool = img_stats[(img_stats["n_diseased"] > 0) & (img_stats["n_healthy"] == 0)].copy()
+    healthy_pool = img_stats[(img_stats["n_healthy"] > 0) & (img_stats["n_diseased"] == 0)].copy()
+    # Da dang hoa loai benh/cay
+    diseased_pool = diseased_pool.drop_duplicates(subset=["mapped_cls"]).reset_index(drop=True)
+    healthy_pool = healthy_pool.drop_duplicates(subset=["mapped_cls"]).reset_index(drop=True)
+
+    if len(diseased_pool) == 0 or len(healthy_pool) == 0:
+        print("[!] Khong du anh benh & anh khoe rieng le trong test_annotations.csv de tao mixed-health demo.")
+        return
+
+    n_pairs = min(num_images, max(len(diseased_pool), len(healthy_pool)))
+    target_h = 480
+    gap_w = 10
+
+    cols = min(3, max(1, n_pairs))
+    rows = (n_pairs + cols - 1) // cols
+    fig, axes = plt.subplots(rows, cols, figsize=(7 * cols, 5 * rows))
+    axes = np.array(axes).flatten() if n_pairs > 1 else [axes]
+
+    both_detected = 0
+    diseased_side_ok = 0
+    healthy_side_ok = 0
+    records = []
+
+    for i in range(n_pairs):
+        d_row = diseased_pool.iloc[i % len(diseased_pool)]
+        h_row = healthy_pool.iloc[i % len(healthy_pool)]
+        if not os.path.exists(d_row["image_path"]) or not os.path.exists(h_row["image_path"]):
+            continue
+
+        d_img = Image.open(d_row["image_path"]).convert("RGB")
+        h_img = Image.open(h_row["image_path"]).convert("RGB")
+
+        d_w = max(120, int(round(d_img.width * (target_h / max(d_img.height, 1)))))
+        h_w = max(120, int(round(h_img.width * (target_h / max(h_img.height, 1)))))
+        d_resz = d_img.resize((d_w, target_h), Image.BILINEAR)
+        h_resz = h_img.resize((h_w, target_h), Image.BILINEAR)
+
+        comp = Image.new("RGB", (d_w + gap_w + h_w, target_h), (30, 41, 59))
+        comp.paste(d_resz, (0, 0))
+        comp.paste(h_resz, (d_w + gap_w, 0))
+
+        res = detector.predict_image(comp)
+        ann = detector.annotate_image(comp, res)
+
+        # Kiem tra ben trai (benh) co it nhat 1 box do va ben phai (khoe) co it nhat 1 box xanh
+        left_has_dis = any((not d["is_healthy"]) and ((d["bbox"][0] + d["bbox"][2]) / 2.0 < d_w + gap_w / 2.0) for d in res["detections"])
+        right_has_hlt = any(d["is_healthy"] and ((d["bbox"][0] + d["bbox"][2]) / 2.0 >= d_w + gap_w / 2.0) for d in res["detections"])
+        if left_has_dis:
+            diseased_side_ok += 1
+        if right_has_hlt:
+            healthy_side_ok += 1
+        if res["summary"]["diseased_count"] > 0 and res["summary"]["healthy_count"] > 0:
+            both_detected += 1
+
+        records.append({
+            "pair_id": i + 1,
+            "left_diseased_gt": d_row["mapped_cls"],
+            "right_healthy_gt": h_row["mapped_cls"],
+            "ai_diseased_count": res["summary"]["diseased_count"],
+            "ai_healthy_count": res["summary"]["healthy_count"],
+            "left_diseased_detected": left_has_dis,
+            "right_healthy_detected": right_has_hlt,
+        })
+
+        axes[i].imshow(ann)
+        axes[i].axis("off")
+        s = res["summary"]
+        axes[i].set_title(
+            f"Pair #{i+1}: [Trai: {d_row['mapped_cls'].split('___')[-1]}] + [Phai: {h_row['mapped_cls']}]\n"
+            f"AI phat hien: {s['diseased_count']} BENH (Do) | {s['healthy_count']} KHOE (Xanh)",
+            fontsize=9.5, fontweight="bold"
+        )
+
+    for j in range(n_pairs, len(axes)):
+        axes[j].axis("off")
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    out_png = output_dir / "two_stage_mixed_health_demo.png"
+    plt.suptitle("Minh Họa 2-Stage (YOLO + ConvNeXt): Phát Hiện Cây Bệnh Xen Kẽ Cây Khỏe Trong Cùng Khung Hình", fontsize=12.5, fontweight="bold")
+    plt.tight_layout()
+    plt.savefig(out_png, dpi=300)
+    plt.close()
+
+    summary_metrics = {
+        "total_composite_scenes": n_pairs,
+        "scenes_detected_both_diseased_and_healthy": both_detected,
+        "both_detected_rate_pct": round((both_detected / max(n_pairs, 1)) * 100.0, 2),
+        "left_diseased_side_recall_pct": round((diseased_side_ok / max(n_pairs, 1)) * 100.0, 2),
+        "right_healthy_side_recall_pct": round((healthy_side_ok / max(n_pairs, 1)) * 100.0, 2),
+        "pairs": records,
+    }
+    out_json = output_dir / "two_stage_mixed_health_metrics.json"
+    with open(out_json, "w", encoding="utf-8") as f:
+        json.dump(summary_metrics, f, indent=2, ensure_ascii=False)
+
+    print(f"[SAVED] Da xuat anh Mixed-Health Demo tai: {out_png.resolve()}")
+    print(f"[SAVED] Da xuat chi so Mixed-Health tai:  {out_json.resolve()}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="2-Stage Leaf Detection & Disease Classification")
     parser.add_argument("--yolo_weights", type=str, default="checkpoints/leaf_detector_yolo/best.pt")
     parser.add_argument("--checkpoint", type=str, default=None, help="Classifier checkpoint (.pth)")
     parser.add_argument("--model", type=str, default="convnext_tiny")
     parser.add_argument("--classes_json", type=str, default="data/processed/classes.json")
+    parser.add_argument("--shared_classes_json", type=str, default="data/processed/shared_classes.json")
+    parser.add_argument("--mask_to_shared", action="store_true",
+                        help="Chi cho phep Stage 2 du doan trong 27 lop giao nhau (tranh ao giac lop chi co o Lab)")
     parser.add_argument("--image", type=str, default=None, help="Duong dan 1 anh can phan tich")
-    parser.add_argument("--demo_grid", action="store_true", help="Tao luoi anh minh hoa da cay benh/khoe")
+    parser.add_argument("--demo_grid", action="store_true", help="Tao luoi anh minh hoa tren PlantDoc Detection Test")
+    parser.add_argument("--mixed_health_demo", action="store_true",
+                        help="Tao & danh gia luoi anh ghep thuc te co ca la BENH va la KHOE trong cung khung hinh")
     parser.add_argument("--num_images", type=int, default=6)
     parser.add_argument("--evaluate", action="store_true", help="Danh gia dinh luong tren test_annotations.csv")
     parser.add_argument("--test_ann_csv", type=str, default="data/plantdoc_det_yolo/test_annotations.csv")
@@ -468,6 +600,8 @@ def main():
 
     device = torch.device(f"cuda:{args.gpu_id}" if torch.cuda.is_available() else "cpu")
     ckpt_path = args.checkpoint or resolve_default_classifier()
+    shared_path = args.shared_classes_json if args.mask_to_shared else None
+    print(f"[*] Stage 2 Classifier: {ckpt_path} | Mask to shared 27 classes: {bool(shared_path)}")
 
     detector = TwoStagePlantDetector(
         yolo_weights=args.yolo_weights,
@@ -477,6 +611,7 @@ def main():
         device=device,
         det_conf=args.det_conf,
         disease_threshold=args.disease_threshold,
+        shared_classes_json=shared_path,
     )
 
     out_dir = Path(args.output_dir)
@@ -499,8 +634,11 @@ def main():
     if args.demo_grid:
         generate_demo_grid(detector, Path(args.test_ann_csv), out_dir / "two_stage_demo_grid.png", num_images=args.num_images)
 
-    if not args.image and not args.evaluate and not args.demo_grid:
-        print("[INFO] Hay truyen --image, --demo_grid hoac --evaluate de chay phan tich 2-Stage.")
+    if args.mixed_health_demo:
+        generate_mixed_health_demo(detector, Path(args.test_ann_csv), out_dir, num_images=args.num_images)
+
+    if not args.image and not args.evaluate and not args.demo_grid and not args.mixed_health_demo:
+        print("[INFO] Hay truyen --image, --demo_grid, --mixed_health_demo hoac --evaluate de chay phan tich 2-Stage.")
 
 
 if __name__ == "__main__":

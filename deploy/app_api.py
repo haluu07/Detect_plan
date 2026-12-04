@@ -122,8 +122,9 @@ def load_ai_model():
     with open(classes_path, "r", encoding="utf-8") as f:
         CLASSES = json.load(f)["classes"]
 
-    # Uu tien nap model Mixed Balanced -> Domain Adaptation -> StrongAug goc
+    # Uu tien nap model Mixed Balanced (Validation-selected) -> Domain Adaptation -> StrongAug goc
     candidates = [
+        base_dir / "checkpoints" / "mixed_balanced_convnext_tiny_strongaug" / "best_indomain_model.pth",
         base_dir / "checkpoints" / "mixed_balanced_convnext_tiny_strongaug" / "best_crossdomain_model.pth",
         base_dir / "checkpoints" / "convnext_domain_adaptation" / "best_adaptation_model.pth",
         base_dir / "checkpoints" / "convnext_tiny_strongaug" / "best_indomain_model.pth",
@@ -139,6 +140,7 @@ def load_ai_model():
 
     # Nap optional 2-Stage YOLO Leaf Detector neu da train
     yolo_weights = base_dir / "checkpoints" / "leaf_detector_yolo" / "best.pt"
+    shared_classes_path = base_dir / "data" / "processed" / "shared_classes.json"
     if yolo_weights.exists():
         try:
             TWO_STAGE_DETECTOR = TwoStagePlantDetector(
@@ -147,6 +149,7 @@ def load_ai_model():
                 classes_json=str(classes_path),
                 model_name="convnext_tiny",
                 device=DEVICE,
+                shared_classes_json=str(shared_classes_path) if shared_classes_path.exists() else None,
             )
             print(f"[API] Đã kích hoạt chế độ 2-Stage Multi-Leaf Detection ({yolo_weights.name})!")
         except Exception as e:

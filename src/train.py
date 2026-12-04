@@ -5,6 +5,11 @@ va nhieu che do thuc nghiem:
 - field_to_lab: Train PlantDoc (Field) -> Test PlantVillage Shared (Lab)
 - mixed_naive: Tron Lab + Field giu nguyen ty le goc
 - mixed_balanced: Tron Lab + Field co WeightedRandomSampler can bang ty le mien
+
+Luu y khoa hoc:
+- Checkpoint tot nhat (`best_indomain_model.pth` / `best_model.pth`) CHI duoc chon dua tren tap Validation (`val_acc`),
+  tuyet doi khong nhin tap Test de chon model (tranh Test Set Leakage).
+- Ket qua Lab Test va Field Test duoc bao cao tai CUNG mot epoch duoc chon (`selected_epoch`).
 """
 
 import os
@@ -200,6 +205,7 @@ def main():
     print(f" HUẤN LUYỆN MÔ HÌNH: {args.model.upper()} | MODE: {args.experiment_mode.upper()}")
     print(f" Thiết bị: {device} | Batch Size: {args.batch_size} | Epochs: {args.epochs} | Seed: {args.seed}")
     print(f" Augmentation: {'STRONG (Domain Generalization)' if args.strong_aug else 'STANDARD BASELINE'}")
+    print(" Model Selection: Validation-only (val_acc) — Khong dung tap Test de chon checkpoint")
     print("=" * 70)
 
     loaders = build_dataloaders(
@@ -240,7 +246,6 @@ def main():
     else:
         print(f"[+] Early Stopping: TAT (Chay dong nhat du {args.epochs} epochs)")
 
-    # Xac dinh loader Lab Test va Field Test de ghi so lieu moi epoch
     lab_eval_loader = (
         loaders.get("test_lab_shared")
         if (args.experiment_mode == "field_to_lab" or args.shared_classes_only) and "test_lab_shared" in loaders
@@ -249,13 +254,14 @@ def main():
     field_eval_loader = loaders.get("test_field")
 
     best_val_acc = -1.0
-    best_cross_acc = -1.0
     best_indomain_epoch = 0
-    best_crossdomain_epoch = 0
+    selected_lab_acc = 0.0
+    selected_field_acc = 0.0
 
     history = {
         "model": args.model,
         "experiment_mode": args.experiment_mode,
+        "selection_criterion": "val_acc",
         "epochs": args.epochs,
         "completed_epochs": 0,
         "seed": args.seed,
@@ -265,8 +271,11 @@ def main():
         "field_ratio": args.field_ratio if args.experiment_mode == "mixed_balanced" else None,
         "shared_classes_only": args.shared_classes_only,
         "patience": args.patience,
+        "selected_epoch": 0,
         "best_indomain_epoch": 0,
-        "best_crossdomain_epoch": 0,
+        "selected_val_acc": 0.0,
+        "selected_lab_acc": 0.0,
+        "selected_field_acc": 0.0,
         "train_loss": [],
         "train_acc": [],
         "val_loss": [],
@@ -294,7 +303,6 @@ def main():
         if field_eval_loader is not None:
             _, field_acc = evaluate(model, field_eval_loader, criterion, device)
 
-        # Cross-domain acc la Field khi train Lab/Mixed, va Lab Shared khi train Field
         cross_acc = lab_acc if args.experiment_mode == "field_to_lab" else field_acc
 
         history["train_loss"].append(train_loss)
@@ -323,17 +331,19 @@ def main():
             "args": vars(args),
         }
 
+        # Chon va luu checkpoint DUY NHAT theo tap Validation (khong nhin Test set)
         if val_acc > best_val_acc:
             best_val_acc = val_acc
             best_indomain_epoch = epoch
+            selected_lab_acc = lab_acc
+            selected_field_acc = field_acc
+            history["selected_epoch"] = epoch
             history["best_indomain_epoch"] = epoch
+            history["selected_val_acc"] = val_acc
+            history["selected_lab_acc"] = lab_acc
+            history["selected_field_acc"] = field_acc
             torch.save(ckpt_payload, save_dir / "best_indomain_model.pth")
-
-        if cross_acc > best_cross_acc:
-            best_cross_acc = cross_acc
-            best_crossdomain_epoch = epoch
-            history["best_crossdomain_epoch"] = epoch
-            torch.save(ckpt_payload, save_dir / "best_crossdomain_model.pth")
+            torch.save(ckpt_payload, save_dir / "best_model.pth")
 
         torch.save(ckpt_payload, save_dir / "last_model.pth")
 
@@ -346,11 +356,9 @@ def main():
     total_time = (time.time() - start_time) / 60.0
     print("\n" + "=" * 70)
     print(f" HUẤN LUYỆN HOÀN TẤT ({total_time:.2f} phút | {history['completed_epochs']} epochs)!")
-    print(f" - Best In-Domain Val Acc:  {best_val_acc:.2f}% (epoch {best_indomain_epoch})")
-    print(f" - Best Cross-Domain Acc:   {best_cross_acc:.2f}% (epoch {best_crossdomain_epoch})")
-    print(f" - Best Lab Test Acc:       {max(history['lab_acc']) if history['lab_acc'] else 0.0:.2f}%")
-    print(f" - Best Field Test Acc:     {max(history['field_acc']) if history['field_acc'] else 0.0:.2f}%")
-    print(f" - Luu checkpoints tai: {save_dir.resolve()}")
+    print(f" - Checkpoint được chọn theo Validation tại Epoch {best_indomain_epoch} (Val Acc = {best_val_acc:.2f}%)")
+    print(f" - Tại cùng Epoch {best_indomain_epoch}: Lab Test = {selected_lab_acc:.2f}% | Field Test = {selected_field_acc:.2f}%")
+    print(f" - Lưu checkpoints tại: {save_dir.resolve()}")
     print("=" * 70)
 
     with open(save_dir / "training_history.json", "w", encoding="utf-8") as f:
